@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Day-Open Movers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0B1220; --panel:#101A2E; --panel-border:#1D2A44; --text:#D7DEEA; --text-dim:#7C8AA5;
+    --up:#3ED598; --down:#F2596B; --hot:#F5B44D; --accent:#5B8CFF;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{background:var(--bg);color:var(--text);font-family:'IBM Plex Mono',monospace;min-height:100vh;padding:28px 20px 60px;}
+  .wrap{max-width:1040px;margin:0 auto;}
+  header{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:14px;margin-bottom:22px;}
+  h1{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:26px;margin:0 0 4px;letter-spacing:-0.01em;}
+  .subtitle{color:var(--text-dim);font-size:13px;max-width:480px;line-height:1.5;}
+  .status{text-align:right;font-size:12px;color:var(--text-dim);}
+  .status .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--up);margin-right:6px;box-shadow:0 0 6px var(--up);}
+  .status.loading .dot{background:var(--hot);box-shadow:0 0 6px var(--hot);animation:pulse 1s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.3;}}
+  .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px;padding:12px 14px;background:var(--panel);border:1px solid var(--panel-border);border-radius:10px;}
+  .controls input[type=text],.controls select{background:var(--bg);border:1px solid var(--panel-border);color:var(--text);padding:7px 10px;border-radius:6px;font-family:inherit;font-size:13px;}
+  .controls input[type=text]{width:140px;}
+  .controls label{font-size:12px;color:var(--text-dim);display:flex;align-items:center;gap:6px;}
+  #newOpts{display:none;gap:10px;align-items:center;flex-wrap:wrap;}
+  button{background:var(--accent);color:#fff;border:none;padding:8px 14px;border-radius:6px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;}
+  button:hover{filter:brightness(1.1);}
+  button.ghost{background:transparent;border:1px solid var(--panel-border);color:var(--text-dim);}
+  .spacer{flex:1;}
+  .tablewrap{overflow-x:auto;}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--panel-border);border-radius:10px;overflow:hidden;}
+  table:not(.newmode) .newcol{display:none;}
+  thead th{text-align:right;font-size:11px;color:var(--text-dim);font-weight:500;padding:10px 14px;border-bottom:1px solid var(--panel-border);cursor:pointer;user-select:none;white-space:nowrap;}
+  thead th.left{text-align:left;}
+  thead th:hover{color:var(--text);}
+  thead th.active{color:var(--accent);}
+  tbody td{padding:10px 14px;text-align:right;font-size:13.5px;border-bottom:1px solid rgba(29,42,68,0.5);white-space:nowrap;}
+  tbody td.left{text-align:left;}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr:hover{background:rgba(91,140,255,0.05);}
+  .sym{font-weight:600;color:var(--text);}
+  .up{color:var(--up);} .down{color:var(--down);} .dim{color:var(--text-dim);}
+  .hot-badge,.warm-badge{display:inline-block;font-size:10px;font-family:'Space Grotesk',sans-serif;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px;vertical-align:middle;}
+  .hot-badge{background:rgba(245,180,77,0.15);color:var(--hot);}
+  .warm-badge{background:rgba(91,140,255,0.15);color:var(--accent);}
+  .row-hot{background:rgba(245,180,77,0.04);}
+  .row-warm{background:rgba(91,140,255,0.03);}
+  .empty,.err{padding:40px 20px;text-align:center;color:var(--text-dim);font-size:13px;}
+  .err{color:var(--down);}
+  footer{margin-top:18px;color:var(--text-dim);font-size:11.5px;line-height:1.6;max-width:700px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>Day-open movers</h1>
+      <div class="subtitle">Futures/perpetual data across exchanges — change measured from each contract's 00:00 UTC daily open to now, not the rolling 24h number most trackers show.</div>
+    </div>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText">loading…</span>
+      <div id="statusDetail" style="margin-top:3px; font-size:11px;"></div>
+    </div>
+  </header>
+
+  <div class="controls">
+    <input type="text" id="search" placeholder="Filter symbol…">
+    <label>View
+      <select id="viewMode">
+        <option value="movers" selected>Day-open movers</option>
+        <option value="new">New listings (Binance + Delta)</option>
+      </select>
+    </label>
+    <label>Universe
+      <select id="universeSize">
+        <option value="30">Top 30 by volume</option>
+        <option value="50" selected>Top 50 by volume</option>
+        <option value="100">Top 100 by volume</option>
+      </select>
+    </label>
+    <label>Show
+      <select id="threshold">
+        <option value="0">All coins</option>
+        <option value="5" selected>≥5% movers</option>
+        <option value="10">≥10% movers</option>
+      </select>
+    </label>
+    <div id="newOpts">
+      <label>Listed within
+        <select id="listedDays">
+          <option value="7">7 days</option>
+          <option value="14">14 days</option>
+          <option value="30" selected>30 days</option>
+          <option value="90">90 days</option>
+        </select>
+      </label>
+      <label>Exchange
+        <select id="exchangeFilter">
+          <option value="all" selected>All exchanges</option>
+          <option value="Binance">Binance</option>
+          <option value="Delta">Delta Exchange</option>
+        </select>
+      </label>
+      <label>Price under $ <input type="text" id="maxPrice" value="0.01" style="width:80px"></label>
+    </div>
+    <div class="spacer"></div>
+    <label><input type="checkbox" id="autoRefresh" checked> Auto-refresh (60s)</label>
+    <button class="ghost" id="refreshBtn">Refresh now</button>
+    <button class="ghost" id="sourceBtn" title="Switch data source">Source: Delta Exchange</button>
+  </div>
+
+  <div class="tablewrap">
+  <table id="tbl">
+    <thead>
+      <tr>
+        <th class="left" data-key="symbol">Coin</th>
+        <th class="left newcol" data-key="exchange">Exchange</th>
+        <th data-key="price">Last price</th>
+        <th data-key="dayOpen">Day open (UTC)</th>
+        <th data-key="pct30">30m %</th>
+        <th data-key="pct4h">4h %</th>
+        <th data-key="pct" class="active">Since day open</th>
+        <th data-key="vol">Volume</th>
+        <th class="newcol" data-key="listed">Listed</th>
+      </tr>
+    </thead>
+    <tbody id="tbody">
+      <tr><td colspan="9" class="empty">Loading market data…</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <footer>
+    Three data sources, cycled via the "Source" button — all show futures/derivatives, not spot. <b>Binance</b> (USDT-margined perpetual futures): "Day open" and "Volume" both come from the current daily candle, resetting at 00:00 UTC. <b>Delta Exchange</b> (India, perpetual futures): price change is also since the 00:00 UTC day-open, but volume shown is rolling 24h turnover in USD. <b>CoinGecko</b> (fallback): cross-exchange derivatives endpoint, so a symbol may repeat once per exchange; change % and volume are rolling 24h, and 30m/4h aren't available. "30m %" and "4h %" are true rolling-window changes (~5 minute accuracy) where available. The initial universe is pre-filtered by rolling 24h volume/turnover to skip illiquid contracts.
+    <br><br><b>New listings view:</b> shows perpetuals listed within the chosen window and priced under your max price (default $0.01), from Binance (exchangeInfo onboard date) and Delta Exchange (product launch time) side by side. This view ignores the volume filter and universe size, since new contracts are often thin; CoinGecko has no listing dates so it isn't used here. Sub-cent new listings are extremely volatile and often illiquid. This is informational only, not financial advice — big % moves can reverse quickly, and leverage amplifies both gains and losses.
+  </footer>
+
+</div>
+
+<script>
+const EXCLUDE_PATTERNS = ['UPUSDT','DOWNUSDT','BULLUSDT','BEARUSDT'];
+const STABLE_BASES = ['USDCUSDT','BUSDUSDT','FDUSDUSDT','TUSDUSDT','DAIUSDT','USDPUSDT','EURUSDT','GBPUSDT'];
+const MIN_QUOTE_VOL = 1_000_000;
+
+let rows = [];
+let sortKey = 'pct';
+let sortDir = -1;
+let source = 'delta';
+const SOURCE_LABELS = { binance: 'Binance', delta: 'Delta Exchange', coingecko: 'CoinGecko' };
+
+const $ = (id) => document.getElementById(id);
+
+function newOpts(){
+  return { newOnly: $('viewMode').value === 'new', days: parseInt($('listedDays').value, 10), maxPrice: parseFloat($('maxPrice').value) || 0.01 };
+}
+
+function setStatus(text, loading, detail){
+  $('statusText').textContent = text;
+  $('status').classList.toggle('loading', !!loading);
+  $('statusDetail').textContent = detail || '';
+}
+
+async function fetchWithConcurrency(items, worker, concurrency=10){
+  const results = new Array(items.length);
+  let idx = 0;
+  async function runOne(){
+    while(idx < items.length){
+      const cur = idx++;
+      try{ results[cur] = await worker(items[cur]); }catch(e){ results[cur] = null; }
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(concurrency, items.length)}, runOne));
+  return results;
+}
+
+async function loadFromBinance(universeSize, opts){
+  opts = opts || {};
+  const tickerRes = await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr');
+  if(!tickerRes.ok) throw new Error(`Binance futures ticker request returned HTTP ${tickerRes.status}`);
+  const tickers = await tickerRes.json();
+  if(!Array.isArray(tickers) || tickers.length === 0){
+    throw new Error('Binance returned no ticker data — likely blocked by your browser, an extension, or a network/regional restriction');
+  }
+
+  // New-listings mode: onboard dates come from exchangeInfo
+  const listingMap = new Map();
+  if(opts.newOnly){
+    const infoRes = await fetch('https://fapi.binance.com/fapi/v1/exchangeInfo');
+    if(!infoRes.ok) throw new Error(`Binance exchangeInfo request returned HTTP ${infoRes.status}`);
+    const info = await infoRes.json();
+    (info.symbols || []).forEach(x => { if(x.status === 'TRADING' && x.onboardDate) listingMap.set(x.symbol, x.onboardDate); });
+  }
+  const cutoff = Date.now() - (opts.days || 30) * 86400000;
+
+  let candidates = tickers.filter(t => {
+    if(!t.symbol || !t.symbol.endsWith('USDT')) return false;
+    if(EXCLUDE_PATTERNS.some(p => t.symbol.endsWith(p))) return false;
+    if(STABLE_BASES.includes(t.symbol)) return false;
+    if(opts.newOnly){
+      const ob = listingMap.get(t.symbol);
+      return !!ob && ob >= cutoff && parseFloat(t.lastPrice) < opts.maxPrice;
+    }
+    if(parseFloat(t.quoteVolume) < MIN_QUOTE_VOL) return false;
+    return true;
+  });
+
+  if(candidates.length === 0 && !opts.newOnly){
+    throw new Error('Binance futures ticker data came back but nothing matched the filters — the API response shape may have changed');
+  }
+
+  candidates.sort((a,b) => parseFloat(b.quoteVolume) - parseFloat(a.quoteVolume));
+  if(!opts.newOnly) candidates = candidates.slice(0, universeSize);
+  if(candidates.length === 0) return [];
+
+  const klineResults = await fetchWithConcurrency(candidates, async (t) => {
+    const res = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${t.symbol}&interval=1d&limit=1`);
+    if(!res.ok) return null;
+    const data = await res.json();
+    if(!data || !data[0]) return null;
+    const dayOpen = parseFloat(data[0][1]);
+    const dayVolume = parseFloat(data[0][7]);
+    return { symbol: t.symbol, price: parseFloat(t.lastPrice), dayOpen, vol: dayVolume, listed: listingMap.get(t.symbol) || null, exchange: 'Binance' };
+  }, 12);
+
+  const valid = klineResults.filter(r => r && r.dayOpen > 0);
+  if(valid.length === 0 && !opts.newOnly){
+    throw new Error(`Got ${candidates.length} coins from Binance but every daily-candle request failed — the klines endpoint is likely being blocked separately from the ticker endpoint`);
+  }
+
+  const dailyRows = valid.map(r => ({ ...r, pct: ((r.price - r.dayOpen) / r.dayOpen) * 100 }));
+
+  const intraday = await fetchWithConcurrency(dailyRows, async (r) => {
+    const res = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${r.symbol}&interval=5m&limit=49`);
+    if(!res.ok) return null;
+    const data = await res.json();
+    if(!data || data.length < 49) return null; // brand-new contracts may not have 4h of history yet
+    const idxNow = data.length - 1;
+    const price30mAgo = parseFloat(data[idxNow - 6][1]);
+    const price4hAgo = parseFloat(data[idxNow - 48][1]);
+    return {
+      symbol: r.symbol,
+      pct30: price30mAgo > 0 ? ((r.price - price30mAgo) / price30mAgo) * 100 : null,
+      pct4h: price4hAgo > 0 ? ((r.price - price4hAgo) / price4hAgo) * 100 : null
+    };
+  }, 12);
+
+  const intradayMap = new Map(intraday.filter(Boolean).map(x => [x.symbol, x]));
+  return dailyRows.map(r => ({
+    ...r,
+    pct30: intradayMap.has(r.symbol) ? intradayMap.get(r.symbol).pct30 : null,
+    pct4h: intradayMap.has(r.symbol) ? intradayMap.get(r.symbol).pct4h : null
+  }));
+}
+
+async function loadFromDelta(universeSize, opts){
+  opts = opts || {};
+  const tickerRes = await fetch('https://api.india.delta.exchange/v2/tickers?contract_types=perpetual_futures');
+  if(!tickerRes.ok) throw new Error(`Delta Exchange ticker request returned HTTP ${tickerRes.status}`);
+  const tickerJson = await tickerRes.json();
+  const tickers = tickerJson && tickerJson.result;
+  if(!Array.isArray(tickers) || tickers.length === 0){
+    throw new Error('Delta Exchange returned no ticker data — likely blocked by your browser, an extension, or a network restriction');
+  }
+
+  // New-listings mode: launch times come from the products endpoint
+  const launchMap = new Map();
+  if(opts.newOnly){
+    const prodRes = await fetch('https://api.india.delta.exchange/v2/products?contract_types=perpetual_futures');
+    if(!prodRes.ok) throw new Error(`Delta Exchange products request returned HTTP ${prodRes.status}`);
+    const prodJson = await prodRes.json();
+    (prodJson.result || []).forEach(x => {
+      const ts = Date.parse(x.launch_time || x.created_at || '');
+      if(!isNaN(ts)) launchMap.set(x.symbol, ts);
+    });
+  }
+  const cutoff = Date.now() - (opts.days || 30) * 86400000;
+
+  let candidates = opts.newOnly
+    ? tickers.filter(t => { const lt = launchMap.get(t.symbol); return t.symbol && t.close && lt && lt >= cutoff && parseFloat(t.close) < opts.maxPrice; })
+    : tickers.filter(t => t.symbol && t.close && t.turnover_usd);
+  candidates.sort((a,b) => parseFloat(b.turnover_usd) - parseFloat(a.turnover_usd));
+  if(!opts.newOnly) candidates = candidates.slice(0, universeSize);
+
+  if(candidates.length === 0){
+    if(opts.newOnly) return [];
+    throw new Error('Delta Exchange ticker data came back but nothing matched the filters — the API response shape may have changed');
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const dayStartSec = Math.floor(nowSec / 86400) * 86400;
+
+  const dailyResults = await fetchWithConcurrency(candidates, async (t) => {
+    const res = await fetch(`https://api.india.delta.exchange/v2/history/candles?symbol=${t.symbol}&resolution=1d&start=${dayStartSec}&end=${nowSec}`);
+    if(!res.ok) return null;
+    const json = await res.json();
+    const candle = json && json.result && json.result[0];
+    if(!candle) return null;
+    return {
+      symbol: t.symbol,
+      price: parseFloat(t.close),
+      dayOpen: parseFloat(candle.open),
+      listed: launchMap.get(t.symbol) || null,
+      exchange: 'Delta',
+      vol24hUsd: parseFloat(t.turnover_usd) || 0
+    };
+  }, 10);
+
+  const valid = dailyResults.filter(r => r && r.dayOpen > 0);
+  if(valid.length === 0 && !opts.newOnly){
+    throw new Error(`Got ${candidates.length} symbols from Delta Exchange but every daily-candle request failed`);
+  }
+
+  const dailyRows = valid.map(r => ({
+    symbol: r.symbol, price: r.price, dayOpen: r.dayOpen, vol: r.vol24hUsd,
+    listed: r.listed, exchange: r.exchange,
+    pct: ((r.price - r.dayOpen) / r.dayOpen) * 100
+  }));
+
+  const intradayStart = nowSec - (4 * 3600) - 600;
+  const intraday = await fetchWithConcurrency(dailyRows, async (r) => {
+    const res = await fetch(`https://api.india.delta.exchange/v2/history/candles?symbol=${r.symbol}&resolution=5m&start=${intradayStart}&end=${nowSec}`);
+    if(!res.ok) return null;
+    const json = await res.json();
+    const candles = json && json.result;
+    if(!Array.isArray(candles) || candles.length === 0) return null;
+    const sorted = candles.slice().sort((a,b) => a.time - b.time);
+    const findOpenAt = (targetTime) => {
+      let match = null;
+      for(const c of sorted){ if(c.time <= targetTime) match = c; else break; }
+      return match ? match.open : null;
+    };
+    const price30mAgo = findOpenAt(nowSec - 1800);
+    const price4hAgo = findOpenAt(nowSec - (4 * 3600));
+    return {
+      symbol: r.symbol,
+      pct30: price30mAgo ? ((r.price - price30mAgo) / price30mAgo) * 100 : null,
+      pct4h: price4hAgo ? ((r.price - price4hAgo) / price4hAgo) * 100 : null
+    };
+  }, 10);
+
+  const intradayMap = new Map(intraday.filter(Boolean).map(x => [x.symbol, x]));
+  return dailyRows.map(r => ({
+    ...r,
+    pct30: intradayMap.has(r.symbol) ? intradayMap.get(r.symbol).pct30 : null,
+    pct4h: intradayMap.has(r.symbol) ? intradayMap.get(r.symbol).pct4h : null
+  }));
+}
+
+async function loadFromCoinGecko(universeSize){
+  const res = await fetch('https://api.coingecko.com/api/v3/derivatives');
+  if(!res.ok) throw new Error(`CoinGecko request returned HTTP ${res.status}`);
+  const data = await res.json();
+  if(!Array.isArray(data) || data.length === 0){
+    throw new Error('CoinGecko returned no data either — this looks like a network-level block rather than a single API being unavailable');
+  }
+  return data
+    .filter(c => c.symbol && c.price && parseFloat(c.volume_24h) >= MIN_QUOTE_VOL)
+    .sort((a,b) => parseFloat(b.volume_24h) - parseFloat(a.volume_24h))
+    .slice(0, universeSize)
+    .map(c => {
+      const price = parseFloat(c.price);
+      const pct = parseFloat(c.price_percentage_change_24h) || 0;
+      return {
+        symbol: c.symbol.toUpperCase() + ` (${c.market || 'unknown'})`,
+        price, dayOpen: price / (1 + pct / 100), vol: parseFloat(c.volume_24h), pct, pct30: null, pct4h: null
+      };
+    });
+}
+
+// New listings: Binance + Delta in parallel; one failing doesn't kill the other
+async function loadNew(universeSize){
+  const o = newOpts();
+  const ex = $('exchangeFilter').value;
+  const [b, d] = await Promise.allSettled([
+    ex === 'Delta' ? Promise.resolve([]) : loadFromBinance(universeSize, o),
+    ex === 'Binance' ? Promise.resolve([]) : loadFromDelta(universeSize, o)
+  ]);
+  rows = [];
+  const notes = [];
+  if(b.status === 'fulfilled') rows.push(...b.value); else notes.push('Binance: ' + b.reason.message);
+  if(d.status === 'fulfilled') rows.push(...d.value); else notes.push('Delta: ' + d.reason.message);
+  if(b.status === 'rejected' && d.status === 'rejected') throw new Error(notes.join(' | '));
+  render();
+  const nB = rows.filter(r => r.exchange === 'Binance').length;
+  const nD = rows.filter(r => r.exchange === 'Delta').length;
+  setStatus('live · updated ' + new Date().toLocaleTimeString(), false,
+    notes.length ? notes.join(' | ') : `New listings ≤${o.days}d, under $${o.maxPrice} — Binance ${nB}, Delta ${nD}`);
+}
+
+async function loadData(){
+  setStatus('updating…', true);
+  const universeSize = parseInt($('universeSize').value, 10);
+  try{
+    if(newOpts().newOnly){ await loadNew(universeSize); return; }
+    if(source === 'binance') rows = await loadFromBinance(universeSize);
+    else if(source === 'delta') rows = await loadFromDelta(universeSize);
+    else rows = await loadFromCoinGecko(universeSize);
+
+    render();
+    let detail = '';
+    if(source === 'coingecko') detail = 'using CoinGecko fallback — this is rolling 24h change, not since-day-open';
+    if(source === 'delta') detail = 'Delta Exchange perpetual futures — volume shown is rolling 24h turnover, price change is since day open';
+    setStatus('live · updated ' + new Date().toLocaleTimeString(), false, detail);
+  }catch(e){
+    $('tbody').innerHTML = `<tr><td colspan="9" class="err">${e.message}.<br><br>Try clicking "Source: ${SOURCE_LABELS[source]}" below to switch data source, or disable any ad-blocker/privacy extension for this page and click Refresh.</td></tr>`;
+    setStatus('error', false, e.message);
+  }
+}
+
+function fmtPrice(p){
+  if(p >= 100) return p.toFixed(2);
+  if(p >= 1) return p.toFixed(4);
+  return p < 0.0001 ? p.toFixed(8) : p.toPrecision(4);
+}
+function fmtVol(v){
+  if(v >= 1e9) return (v/1e9).toFixed(2) + 'B';
+  if(v >= 1e6) return (v/1e6).toFixed(1) + 'M';
+  return (v/1e3).toFixed(0) + 'K';
+}
+function fmtListed(ms){
+  if(!ms) return '<span class="dim">—</span>';
+  const h = (Date.now() - ms) / 3600000;
+  const label = h < 48 ? Math.max(0, Math.floor(h)) + 'h ago' : Math.floor(h / 24) + 'd ago';
+  return `<span title="${new Date(ms).toUTCString()}">${label}</span>`;
+}
+
+function render(){
+  const o = newOpts();
+  $('tbl').classList.toggle('newmode', o.newOnly);
+  const searchTerm = $('search').value.trim().toUpperCase();
+  const threshold = parseFloat($('threshold').value);
+
+  let filtered = rows.filter(r => {
+    if(searchTerm && !r.symbol.includes(searchTerm)) return false;
+    if(Math.abs(r.pct) < threshold) return false;
+    return true;
+  });
+
+  filtered.sort((a,b) => {
+    let av = a[sortKey], bv = b[sortKey];
+    if(sortKey === 'symbol' || sortKey === 'exchange'){ return sortDir * String(av || '').localeCompare(String(bv || '')); }
+    if(av === null || av === undefined) return 1;
+    if(bv === null || bv === undefined) return -1;
+    return sortDir * (av - bv);
+  });
+
+  const tbody = $('tbody');
+  if(filtered.length === 0){
+    tbody.innerHTML = `<tr><td colspan="9" class="empty">${o.newOnly ? `No new perpetual listings under $${o.maxPrice} in the last ${o.days} days.` : 'No coins match the current filters.'}</td></tr>`;
+    return;
+  }
+
+  function pctCell(v){
+    if(v === null || v === undefined) return '<td class="dim">—</td>';
+    return `<td class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(2)}%</td>`;
+  }
+
+  tbody.innerHTML = filtered.map(r => {
+    const abspct = Math.abs(r.pct);
+    const isHot = abspct >= 10;
+    const isWarm = !isHot && abspct >= 5;
+    const rowClass = isHot ? 'row-hot' : (isWarm ? 'row-warm' : '');
+    const badge = isHot ? '<span class="hot-badge">≥10%</span>' : (isWarm ? '<span class="warm-badge">≥5%</span>' : '');
+    const cls = r.pct >= 0 ? 'up' : 'down';
+    const arrow = r.pct >= 0 ? '▲' : '▼';
+    const base = r.symbol.replace(/USDT$/, '');
+    return `<tr class="${rowClass}">
+      <td class="left sym">${base}${badge}</td>
+      <td class="left newcol dim">${r.exchange || '—'}</td>
+      <td>$${fmtPrice(r.price)}</td>
+      <td>$${fmtPrice(r.dayOpen)}</td>
+      ${pctCell(r.pct30)}
+      ${pctCell(r.pct4h)}
+      <td class="${cls}">${arrow} ${abspct.toFixed(2)}%</td>
+      <td>$${fmtVol(r.vol)}</td>
+      <td class="newcol">${fmtListed(r.listed)}</td>
+    </tr>`;
+  }).join('');
+}
+
+document.querySelectorAll('thead th[data-key]').forEach(th => {
+  th.addEventListener('click', () => {
+    const key = th.dataset.key;
+    if(sortKey === key){ sortDir *= -1; } else { sortKey = key; sortDir = -1; }
+    document.querySelectorAll('thead th').forEach(h => h.classList.remove('active'));
+    th.classList.add('active');
+    render();
+  });
+});
+
+$('search').addEventListener('input', render);
+$('threshold').addEventListener('change', render);
+$('universeSize').addEventListener('change', loadData);
+$('listedDays').addEventListener('change', loadData);
+$('maxPrice').addEventListener('change', loadData);
+$('exchangeFilter').addEventListener('change', loadData);
+$('viewMode').addEventListener('change', () => {
+  const isNew = $('viewMode').value === 'new';
+  $('newOpts').style.display = isNew ? 'flex' : 'none';
+  $('sourceBtn').style.display = isNew ? 'none' : '';
+  sortKey = isNew ? 'listed' : 'pct';
+  sortDir = -1;
+  document.querySelectorAll('thead th').forEach(h => h.classList.toggle('active', h.dataset.key === sortKey));
+  loadData();
+});
+$('refreshBtn').addEventListener('click', loadData);
+$('sourceBtn').addEventListener('click', () => {
+  const order = ['delta', 'binance', 'coingecko'];
+  source = order[(order.indexOf(source) + 1) % order.length];
+  $('sourceBtn').textContent = 'Source: ' + SOURCE_LABELS[source];
+  loadData();
+});
+
+let refreshTimer = null;
+function setupAutoRefresh(){
+  if(refreshTimer) clearInterval(refreshTimer);
+  if($('autoRefresh').checked) refreshTimer = setInterval(loadData, 60000);
+}
+$('autoRefresh').addEventListener('change', setupAutoRefresh);
+
+loadData();
+setupAutoRefresh();
+</script>
+</body>
+</html>
